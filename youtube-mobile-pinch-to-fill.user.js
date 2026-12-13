@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v2
+// @name         YouTube Mobile Pinch-to-Fill v2.1
 // @namespace    Violentmonkey Scripts
-// @version      2
+// @version      2.1
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -78,27 +78,45 @@
     });
 
     const defs = [
-      { top: '20px', left: '20px', borderTop: '3px solid #fff', borderLeft: '3px solid #fff', borderTopLeftRadius: '4px', dx: 14, dy: 14 },
-      { top: '20px', right: '20px', borderTop: '3px solid #fff', borderRight: '3px solid #fff', borderTopRightRadius: '4px', dx: -14, dy: 14 },
-      { bottom: '20px', left: '20px', borderBottom: '3px solid #fff', borderLeft: '3px solid #fff', borderBottomLeftRadius: '4px', dx: 14, dy: -14 },
-      { bottom: '20px', right: '20px', borderBottom: '3px solid #fff', borderRight: '3px solid #fff', borderBottomRightRadius: '4px', dx: -14, dy: -14 }
+      { top: '10px', left: '10px', rot: 0, dx: 14, dy: 14 },
+      { top: '10px', right: '10px', rot: 90, dx: -14, dy: 14 },
+      { bottom: '10px', right: '10px', rot: 180, dx: -14, dy: -14 },
+      { bottom: '10px', left: '10px', rot: 270, dx: 14, dy: -14 }
     ];
 
     defs.forEach((d) => {
-      const el = document.createElement('div');
-      Object.assign(el.style, {
-        position: 'absolute', width: '26px', height: '26px', boxSizing: 'border-box',
-        filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.7))',
-        top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto',
-        borderTop: d.borderTop || 'none', borderBottom: d.borderBottom || 'none',
-        borderLeft: d.borderLeft || 'none', borderRight: d.borderRight || 'none',
-        borderTopLeftRadius: d.borderTopLeftRadius || '0', borderTopRightRadius: d.borderTopRightRadius || '0',
-        borderBottomLeftRadius: d.borderBottomLeftRadius || '0', borderBottomRightRadius: d.borderBottomRightRadius || '0'
+      const wrap = document.createElement('div');
+      Object.assign(wrap.style, {
+        position: 'absolute', width: '24px', height: '24px',
+        filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.65))',
+        top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto'
       });
-      const fromT = isExpanding ? `translate(${d.dx}px, ${d.dy}px)` : 'translate(0px, 0px)';
-      const toT = isExpanding ? 'translate(0px, 0px)' : `translate(${d.dx}px, ${d.dy}px)`;
-      el.animate([{ transform: fromT }, { transform: toT }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' });
-      corners.appendChild(el);
+
+      const arc = document.createElement('div');
+      Object.assign(arc.style, {
+        position: 'absolute', top: '0', left: '0', width: '24px', height: '24px',
+        boxSizing: 'border-box',
+        borderTop: '3.5px solid #ffffff',
+        borderLeft: '3.5px solid #ffffff',
+        borderTopLeftRadius: isExpanding ? '14px' : '5px'
+      });
+
+      const capTop = document.createElement('div');
+      Object.assign(capTop.style, {
+        position: 'absolute', top: '0', right: '-1.5px', width: '3.5px', height: '3.5px',
+        borderRadius: '50%', background: '#ffffff'
+      });
+      const capLeft = document.createElement('div');
+      Object.assign(capLeft.style, {
+        position: 'absolute', bottom: '-1.5px', left: '0', width: '3.5px', height: '3.5px',
+        borderRadius: '50%', background: '#ffffff'
+      });
+
+      wrap.append(arc, capTop, capLeft);
+      const fromT = isExpanding ? `translate(${d.dx}px, ${d.dy}px) rotate(${d.rot}deg)` : `translate(0px, 0px) rotate(${d.rot}deg)`;
+      const toT = isExpanding ? `translate(0px, 0px) rotate(${d.rot}deg)` : `translate(${d.dx}px, ${d.dy}px) rotate(${d.rot}deg)`;
+      wrap.animate([{ transform: fromT }, { transform: toT }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' });
+      corners.appendChild(wrap);
     });
 
     host.appendChild(corners);
