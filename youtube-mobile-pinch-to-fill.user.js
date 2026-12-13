@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v2.1
+// @name         YouTube Mobile Pinch-to-Fill v2.2
 // @namespace    Violentmonkey Scripts
-// @version      2.1
+// @version      2.2
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -78,27 +78,28 @@
     });
 
     const defs = [
-      { top: '10px', left: '10px', rot: 0, dx: 14, dy: 14 },
-      { top: '10px', right: '10px', rot: 90, dx: -14, dy: 14 },
-      { bottom: '10px', right: '10px', rot: 180, dx: -14, dy: -14 },
-      { bottom: '10px', left: '10px', rot: 270, dx: 14, dy: -14 }
+      { top: '10px', left: '10px', rot: 0, dx: 22, dy: 0 },
+      { top: '10px', right: '10px', rot: 90, dx: -22, dy: 0 },
+      { bottom: '10px', right: '10px', rot: 180, dx: -22, dy: 0 },
+      { bottom: '10px', left: '10px', rot: 270, dx: 22, dy: 0 }
     ];
 
     defs.forEach((d) => {
+      const size = isExpanding ? '26px' : '28px';
       const wrap = document.createElement('div');
       Object.assign(wrap.style, {
-        position: 'absolute', width: '24px', height: '24px',
+        position: 'absolute', width: size, height: size,
         filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.65))',
         top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto'
       });
 
       const arc = document.createElement('div');
       Object.assign(arc.style, {
-        position: 'absolute', top: '0', left: '0', width: '24px', height: '24px',
+        position: 'absolute', top: '0', left: '0', width: size, height: size,
         boxSizing: 'border-box',
         borderTop: '3.5px solid #ffffff',
         borderLeft: '3.5px solid #ffffff',
-        borderTopLeftRadius: isExpanding ? '14px' : '5px'
+        borderTopLeftRadius: isExpanding ? '24px' : '5px'
       });
 
       const capTop = document.createElement('div');
