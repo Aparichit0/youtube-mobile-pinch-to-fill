@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v2.3
+// @name         YouTube Mobile Pinch-to-Fill v2.4
 // @namespace    Violentmonkey Scripts
-// @version      2.3
+// @version      2.4
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -48,10 +48,19 @@
 
   const getActiveVideo = () => Array.from(document.querySelectorAll('video')).find((v) => v.readyState > 0 && v.offsetWidth > 0) || document.querySelector('video');
   const getZoomTarget = (video) => video?.closest('.html5-video-container') || video?.parentElement || null;
+  const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+  function getPlayerRect(video) {
+    const player = video?.closest('#player-container-id, .html5-video-player, ytm-player, .player-container') || getZoomTarget(video) || video;
+    return player ? player.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
+  }
 
   function showFeedback(label, isExpanding, video) {
     injectStyles();
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
+    const isFs = isFullscreen();
+    const rect = isFs ? null : getPlayerRect(video);
+
     let pill = document.getElementById('yt-mobile-zoom-pill');
     if (!pill) {
       pill = document.createElement('div');
@@ -59,6 +68,8 @@
     }
     if (pill.parentElement !== host) host.appendChild(pill);
     pill.textContent = label;
+    pill.style.top = isFs ? '50%' : `${rect.top + rect.height / 2}px`;
+    pill.style.left = isFs ? '50%' : `${rect.left + rect.width / 2}px`;
     pill.style.borderRadius = isExpanding ? '20px' : '5px';
     pill.classList.add('visible');
 
@@ -67,14 +78,12 @@
 
     corners = document.createElement('div');
     corners.id = 'yt-mobile-zoom-corners';
-    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-    const rect = (!isFs && video) ? video.getBoundingClientRect() : null;
     Object.assign(corners.style, {
       position: 'fixed',
-      top: rect ? `${rect.top}px` : '0px',
-      left: rect ? `${rect.left}px` : '0px',
-      width: rect ? `${rect.width}px` : '100vw',
-      height: rect ? `${rect.height}px` : '100vh',
+      top: isFs ? '0px' : `${rect.top}px`,
+      left: isFs ? '0px' : `${rect.left}px`,
+      width: isFs ? '100%' : `${rect.width}px`,
+      height: isFs ? '100%' : `${rect.height}px`,
       pointerEvents: 'none',
       zIndex: '2147483647'
     });
@@ -95,7 +104,6 @@
         top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto'
       });
 
-      // Outer smooth curved corner
       const arc = document.createElement('div');
       Object.assign(arc.style, {
         position: 'absolute', top: '0', left: '0', width: size, height: size,
@@ -105,7 +113,6 @@
         borderTopLeftRadius: isExpanding ? '24px' : '5px'
       });
 
-      // Rounded pill caps on both ends so they never look pointy
       const capTop = document.createElement('div');
       Object.assign(capTop.style, {
         position: 'absolute', top: '0', right: '-1.5px', width: '3.5px', height: '3.5px',
@@ -161,7 +168,8 @@
   const getTouchDistance = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   function isTouchOnVideoArea(touch, video) {
     if (!video) return false;
-    const r = video.getBoundingClientRect();
+    if (isFullscreen()) return true;
+    const r = getPlayerRect(video);
     return touch.clientX >= r.left - 30 && touch.clientX <= r.right + 30 && touch.clientY >= r.top - 30 && touch.clientY <= r.bottom + 30;
   }
 
@@ -206,4 +214,3 @@
     }
   }, 600);
 })();
-
