@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v2.2
+// @name         YouTube Mobile Pinch-to-Fill v2.3
 // @namespace    Violentmonkey Scripts
-// @version      2.2
+// @version      2.3
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -34,8 +34,9 @@
         position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
         background: rgba(15, 15, 15, 0.55); color: #fff;
         font: 500 14px Roboto, Arial, sans-serif; padding: 7px 16px;
-        border-radius: 20px; pointer-events: none; z-index: 2147483647;
-        opacity: 0; transition: opacity 0.18s ease; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        border-radius: 20px; transition: opacity 0.18s ease, border-radius 0.22s ease;
+        pointer-events: none; z-index: 2147483647;
+        opacity: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
       }
       #yt-mobile-zoom-pill.visible { opacity: 1; }
     `;
@@ -58,6 +59,7 @@
     }
     if (pill.parentElement !== host) host.appendChild(pill);
     pill.textContent = label;
+    pill.style.borderRadius = isExpanding ? '20px' : '5px';
     pill.classList.add('visible');
 
     let corners = document.getElementById('yt-mobile-zoom-corners');
@@ -85,7 +87,7 @@
     ];
 
     defs.forEach((d) => {
-      const size = isExpanding ? '26px' : '28px';
+      const size = '28px';
       const wrap = document.createElement('div');
       Object.assign(wrap.style, {
         position: 'absolute', width: size, height: size,
@@ -93,6 +95,7 @@
         top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto'
       });
 
+      // Outer smooth curved corner
       const arc = document.createElement('div');
       Object.assign(arc.style, {
         position: 'absolute', top: '0', left: '0', width: size, height: size,
@@ -102,6 +105,7 @@
         borderTopLeftRadius: isExpanding ? '24px' : '5px'
       });
 
+      // Rounded pill caps on both ends so they never look pointy
       const capTop = document.createElement('div');
       Object.assign(capTop.style, {
         position: 'absolute', top: '0', right: '-1.5px', width: '3.5px', height: '3.5px',
@@ -202,3 +206,4 @@
     }
   }, 600);
 })();
+
