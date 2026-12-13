@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v1
+// @name         YouTube Mobile Pinch-to-Fill v1.1
 // @namespace    Violentmonkey Scripts
-// @version      1
+// @version      1.1
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -26,7 +26,6 @@
         overflow: hidden !important;
       }
 
-      /* Scale the wrapper container instead of <video> to prevent Android black-screen bug */
       .html5-video-container {
         transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
         transform-origin: center center !important;
@@ -40,7 +39,7 @@
 
       #yt-mobile-zoom-pill {
         position: fixed;
-        top: 24px;
+        top: 28px;
         left: 50%;
         transform: translateX(-50%);
         background: rgba(15, 15, 15, 0.88);
@@ -54,6 +53,7 @@
         z-index: 2147483647;
         opacity: 0;
         transition: opacity 0.18s ease;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
       }
 
       #yt-mobile-zoom-pill.visible {
@@ -81,12 +81,19 @@
 
   function showPill(label) {
     injectStyles();
+    // Attach to the active fullscreen element if in fullscreen, otherwise document.body
+    const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
     let pill = document.getElementById('yt-mobile-zoom-pill');
+
     if (!pill) {
       pill = document.createElement('div');
       pill.id = 'yt-mobile-zoom-pill';
-      document.body.appendChild(pill);
     }
+
+    if (pill.parentElement !== host) {
+      host.appendChild(pill);
+    }
+
     pill.textContent = label;
     pill.classList.add('visible');
 
@@ -212,4 +219,3 @@
     }
   }, 600);
 })();
-
