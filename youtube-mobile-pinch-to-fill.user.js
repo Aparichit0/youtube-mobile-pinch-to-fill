@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v1.2
+// @name         YouTube Mobile Pinch-to-Fill v2
 // @namespace    Violentmonkey Scripts
-// @version      1.2
+// @version      2
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -17,143 +17,129 @@
     const style = document.createElement('style');
     style.id = 'yt-mobile-pinch-css';
     style.textContent = `
-      .html5-video-player,
-      #player-container-id,
-      #player,
-      ytm-player,
-      .player-container {
+      .html5-video-player, #player-container-id, #player, ytm-player, .player-container {
         touch-action: pan-x pan-y !important;
         overflow: hidden !important;
       }
-
       .html5-video-container {
         transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
         transform-origin: center center !important;
         width: 100% !important;
         height: 100% !important;
       }
-
       .html5-video-container.yt-pinch-filled {
         transform: scale(var(--yt-fill-scale, 1)) !important;
       }
-
       #yt-mobile-zoom-pill {
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        background: rgba(15, 15, 15, 0.55);
-        color: #ffffff;
-        font-family: Roboto, Arial, sans-serif;
-        font-size: 14px;
-        font-weight: 500;
-        padding: 7px 16px;
-        border-radius: 20px;
-        pointer-events: none;
-        z-index: 2147483647;
-        opacity: 0;
-        transition: opacity 0.18s ease;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        background: rgba(15, 15, 15, 0.55); color: #fff;
+        font: 500 14px Roboto, Arial, sans-serif; padding: 7px 16px;
+        border-radius: 20px; pointer-events: none; z-index: 2147483647;
+        opacity: 0; transition: opacity 0.18s ease; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
       }
-
-      #yt-mobile-zoom-pill.visible {
-        opacity: 1;
-      }
+      #yt-mobile-zoom-pill.visible { opacity: 1; }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
-  let isZoomedToFill = false;
-  let initialPinchDistance = 0;
-  let gestureTriggered = false;
-  let pillTimeout = null;
-
+  let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
 
-  function getActiveVideo() {
-    const videos = Array.from(document.querySelectorAll('video'));
-    return videos.find((v) => v.readyState > 0 && v.offsetWidth > 0) || videos[0] || null;
-  }
+  const getActiveVideo = () => Array.from(document.querySelectorAll('video')).find((v) => v.readyState > 0 && v.offsetWidth > 0) || document.querySelector('video');
+  const getZoomTarget = (video) => video?.closest('.html5-video-container') || video?.parentElement || null;
 
-  function getZoomTarget(video) {
-    return video?.closest('.html5-video-container') || video?.parentElement || null;
-  }
-
-  function showPill(label) {
+  function showFeedback(label, isExpanding, video) {
     injectStyles();
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
     let pill = document.getElementById('yt-mobile-zoom-pill');
-
     if (!pill) {
       pill = document.createElement('div');
       pill.id = 'yt-mobile-zoom-pill';
     }
-
-    if (pill.parentElement !== host) {
-      host.appendChild(pill);
-    }
-
+    if (pill.parentElement !== host) host.appendChild(pill);
     pill.textContent = label;
     pill.classList.add('visible');
+
+    let corners = document.getElementById('yt-mobile-zoom-corners');
+    if (corners) corners.remove();
+
+    corners = document.createElement('div');
+    corners.id = 'yt-mobile-zoom-corners';
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    const rect = (!isFs && video) ? video.getBoundingClientRect() : null;
+    Object.assign(corners.style, {
+      position: 'fixed',
+      top: rect ? `${rect.top}px` : '0px',
+      left: rect ? `${rect.left}px` : '0px',
+      width: rect ? `${rect.width}px` : '100vw',
+      height: rect ? `${rect.height}px` : '100vh',
+      pointerEvents: 'none',
+      zIndex: '2147483647'
+    });
+
+    const defs = [
+      { top: '20px', left: '20px', borderTop: '3px solid #fff', borderLeft: '3px solid #fff', borderTopLeftRadius: '4px', dx: 14, dy: 14 },
+      { top: '20px', right: '20px', borderTop: '3px solid #fff', borderRight: '3px solid #fff', borderTopRightRadius: '4px', dx: -14, dy: 14 },
+      { bottom: '20px', left: '20px', borderBottom: '3px solid #fff', borderLeft: '3px solid #fff', borderBottomLeftRadius: '4px', dx: 14, dy: -14 },
+      { bottom: '20px', right: '20px', borderBottom: '3px solid #fff', borderRight: '3px solid #fff', borderBottomRightRadius: '4px', dx: -14, dy: -14 }
+    ];
+
+    defs.forEach((d) => {
+      const el = document.createElement('div');
+      Object.assign(el.style, {
+        position: 'absolute', width: '26px', height: '26px', boxSizing: 'border-box',
+        filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.7))',
+        top: d.top || 'auto', bottom: d.bottom || 'auto', left: d.left || 'auto', right: d.right || 'auto',
+        borderTop: d.borderTop || 'none', borderBottom: d.borderBottom || 'none',
+        borderLeft: d.borderLeft || 'none', borderRight: d.borderRight || 'none',
+        borderTopLeftRadius: d.borderTopLeftRadius || '0', borderTopRightRadius: d.borderTopRightRadius || '0',
+        borderBottomLeftRadius: d.borderBottomLeftRadius || '0', borderBottomRightRadius: d.borderBottomRightRadius || '0'
+      });
+      const fromT = isExpanding ? `translate(${d.dx}px, ${d.dy}px)` : 'translate(0px, 0px)';
+      const toT = isExpanding ? 'translate(0px, 0px)' : `translate(${d.dx}px, ${d.dy}px)`;
+      el.animate([{ transform: fromT }, { transform: toT }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' });
+      corners.appendChild(el);
+    });
+
+    host.appendChild(corners);
 
     clearTimeout(pillTimeout);
     pillTimeout = setTimeout(() => {
       pill.classList.remove('visible');
+      if (corners) corners.remove();
     }, 1200);
   }
 
   function calculateFillScale(video) {
     if (!video || !video.videoWidth || !video.videoHeight) return 1.33;
-
     const player = video.closest('.html5-video-player') || getZoomTarget(video);
     const box = player ? player.getBoundingClientRect() : video.getBoundingClientRect();
-    const containerWidth = box.width || window.innerWidth;
-    const containerHeight = box.height || window.innerHeight;
-
-    const containerRatio = containerWidth / containerHeight;
+    const containerRatio = (box.width || window.innerWidth) / (box.height || window.innerHeight);
     const videoRatio = video.videoWidth / video.videoHeight;
-
-    const ratio = containerRatio > videoRatio
-      ? containerRatio / videoRatio
-      : videoRatio / containerRatio;
-
+    const ratio = containerRatio > videoRatio ? containerRatio / videoRatio : videoRatio / containerRatio;
     return Math.max(ratio, 1.05);
   }
 
   function setZoomState(video, fill) {
     const target = getZoomTarget(video);
     if (!video || !target) return;
-
     injectStyles();
     isZoomedToFill = fill;
-
     if (isZoomedToFill) {
-      const fillScale = calculateFillScale(video);
-      target.style.setProperty('--yt-fill-scale', fillScale.toFixed(4));
+      target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
       target.classList.add('yt-pinch-filled');
-      showPill('Fit to width');
+      showFeedback('Fit to width', true, video);
     } else {
       target.classList.remove('yt-pinch-filled');
-      showPill('Original');
+      showFeedback('Original', false, video);
     }
   }
 
-  function getTouchDistance(touches) {
-    return Math.hypot(
-      touches[0].clientX - touches[1].clientX,
-      touches[0].clientY - touches[1].clientY
-    );
-  }
-
+  const getTouchDistance = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   function isTouchOnVideoArea(touch, video) {
     if (!video) return false;
-    const rect = video.getBoundingClientRect();
-    return (
-      touch.clientX >= rect.left - 30 &&
-      touch.clientX <= rect.right + 30 &&
-      touch.clientY >= rect.top - 30 &&
-      touch.clientY <= rect.bottom + 30
-    );
+    const r = video.getBoundingClientRect();
+    return touch.clientX >= r.left - 30 && touch.clientX <= r.right + 30 && touch.clientY >= r.top - 30 && touch.clientY <= r.bottom + 30;
   }
 
   injectStyles();
@@ -161,12 +147,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
       const video = getActiveVideo();
-      if (!video) return;
-
-      if (!isTouchOnVideoArea(e.touches[0], video) && !isTouchOnVideoArea(e.touches[1], video)) {
-        return;
-      }
-
+      if (!video || (!isTouchOnVideoArea(e.touches[0], video) && !isTouchOnVideoArea(e.touches[1], video))) return;
       initialPinchDistance = getTouchDistance(e.touches);
       gestureTriggered = false;
     }
@@ -176,35 +157,21 @@
     if (e.touches.length !== 2 || initialPinchDistance === 0) return;
     const video = getActiveVideo();
     if (!video) return;
-
     if (e.cancelable) e.preventDefault();
     if (gestureTriggered) return;
-
     const delta = getTouchDistance(e.touches) - initialPinchDistance;
-
-    if (delta > PINCH_THRESHOLD && !isZoomedToFill) {
-      gestureTriggered = true;
-      setZoomState(video, true);
-    } else if (delta < -PINCH_THRESHOLD && isZoomedToFill) {
-      gestureTriggered = true;
-      setZoomState(video, false);
-    }
+    if (delta > PINCH_THRESHOLD && !isZoomedToFill) { gestureTriggered = true; setZoomState(video, true); }
+    else if (delta < -PINCH_THRESHOLD && isZoomedToFill) { gestureTriggered = true; setZoomState(video, false); }
   }, { passive: false, capture: true });
 
   document.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) {
-      initialPinchDistance = 0;
-      gestureTriggered = false;
-    }
+    if (e.touches.length < 2) { initialPinchDistance = 0; gestureTriggered = false; }
   }, { passive: true, capture: true });
 
   window.addEventListener('resize', () => {
     if (!isZoomedToFill) return;
-    const video = getActiveVideo();
-    const target = getZoomTarget(video);
-    if (video && target) {
-      target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
-    }
+    const video = getActiveVideo(), target = getZoomTarget(video);
+    if (video && target) target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
   });
 
   let lastUrl = location.href;
@@ -212,9 +179,7 @@
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       isZoomedToFill = false;
-      document.querySelectorAll('.yt-pinch-filled').forEach((el) => {
-        el.classList.remove('yt-pinch-filled');
-      });
+      document.querySelectorAll('.yt-pinch-filled').forEach((el) => el.classList.remove('yt-pinch-filled'));
     }
   }, 600);
 })();

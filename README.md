@@ -6,7 +6,7 @@ A lightweight userscript for **Firefox for Android** that recreates the native Y
 
 * **Pinch Out to Fit Width:** Spread two fingers apart on the video player to snap the video cleanly to your screen's horizontal edges (`Fit to width`).
 * **Pinch In to Reset:** Pinch two fingers together to return the video to its default aspect ratio (`Original`).
-* **Clean Visual Feedback:** Displays an unobtrusive, semi-transparent center pill notification when switching modes.
+* **Native Visual Feedback:** Displays an unobtrusive center badge alongside animated 4-corner screen indicators when switching modes.
 * **Button-Free Experience:** Zero floating buttons or permanent overlays blocking your video.
 * **Automatic Reset:** Resets cleanly back to `Original` when switching to a new video.
 
