@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v1.1
+// @name         YouTube Mobile Pinch-to-Fill v1.2
 // @namespace    Violentmonkey Scripts
-// @version      1.1
+// @version      1.2
 // @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -39,10 +39,10 @@
 
       #yt-mobile-zoom-pill {
         position: fixed;
-        top: 28px;
+        top: 50%;
         left: 50%;
-        transform: translateX(-50%);
-        background: rgba(15, 15, 15, 0.88);
+        transform: translate(-50%, -50%);
+        background: rgba(15, 15, 15, 0.55);
         color: #ffffff;
         font-family: Roboto, Arial, sans-serif;
         font-size: 14px;
@@ -81,7 +81,6 @@
 
   function showPill(label) {
     injectStyles();
-    // Attach to the active fullscreen element if in fullscreen, otherwise document.body
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
     let pill = document.getElementById('yt-mobile-zoom-pill');
 
@@ -132,7 +131,7 @@
       const fillScale = calculateFillScale(video);
       target.style.setProperty('--yt-fill-scale', fillScale.toFixed(4));
       target.classList.add('yt-pinch-filled');
-      showPill('Zoomed to fill');
+      showPill('Fit to width');
     } else {
       target.classList.remove('yt-pinch-filled');
       showPill('Original');
