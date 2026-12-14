@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "ZeroButtons: YouTube Mobile Gestures",
+  "version": "3.5",
+  "description": "Pinch-to-fit and 15-step player brightness & volume gestures on mobile YouTube with zero on-screen buttons.",
+  "icons": {
+    "128": "icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://m.youtube.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ZeroButtons@Aparichit0.addon",
+      "strict_min_version": "120.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "120.0"
+    }
+  }
+}
