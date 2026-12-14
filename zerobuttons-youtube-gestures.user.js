@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         YouTube Mobile Pinch-to-Fill v2.4
+// @name         ZeroButtons: YouTube Mobile Gestures v3
 // @namespace    Violentmonkey Scripts
-// @version      2.4
-// @description  Pinch out to Zoomed to Fill, pinch in to Original on mobile YouTube
+// @version      3
+// @description  Pinch-to-fit and swipe gestures for brightness & volume on mobile YouTube with zero buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -39,12 +39,17 @@
         opacity: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
       }
       #yt-mobile-zoom-pill.visible { opacity: 1; }
+      #yt-mobile-dimmer {
+        position: fixed; inset: 0; background: #000; opacity: 0;
+        pointer-events: none; z-index: 2147483645; transition: opacity 0.05s linear;
+      }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
   let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
-  const PINCH_THRESHOLD = 20;
+  let brightness = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0;
+  const PINCH_THRESHOLD = 20, SWIPE_DEADZONE = 14;
 
   const getActiveVideo = () => Array.from(document.querySelectorAll('video')).find((v) => v.readyState > 0 && v.offsetWidth > 0) || document.querySelector('video');
   const getZoomTarget = (video) => video?.closest('.html5-video-container') || video?.parentElement || null;
@@ -54,7 +59,6 @@
     const player = video?.closest('#player-container-id, .html5-video-player, ytm-player, .player-container') || getZoomTarget(video) || video;
     return player ? player.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
   }
-
   function showFeedback(label, isExpanding, video) {
     injectStyles();
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
@@ -139,6 +143,31 @@
       if (corners) corners.remove();
     }, 1200);
   }
+    function updateBrightnessOverlay() {
+    const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
+    let dimmer = document.getElementById('yt-mobile-dimmer');
+    if (!dimmer) { dimmer = document.createElement('div'); dimmer.id = 'yt-mobile-dimmer'; }
+    if (dimmer.parentElement !== host) host.appendChild(dimmer);
+    dimmer.style.opacity = isFullscreen() ? (1 - brightness).toFixed(3) : '0';
+  }
+
+  function showHudPill(icon, text) {
+    injectStyles();
+    const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
+    let pill = document.getElementById('yt-mobile-zoom-pill');
+    if (!pill) { pill = document.createElement('div'); pill.id = 'yt-mobile-zoom-pill'; }
+    if (pill.parentElement !== host) host.appendChild(pill);
+    const corners = document.getElementById('yt-mobile-zoom-corners');
+    if (corners) corners.remove();
+
+    pill.textContent = `${icon} ${text}`;
+    pill.style.top = '50%';
+    pill.style.left = '50%';
+    pill.style.borderRadius = '20px';
+    pill.classList.add('visible');
+    clearTimeout(pillTimeout);
+    pillTimeout = setTimeout(() => pill.classList.remove('visible'), 900);
+  }
 
   function calculateFillScale(video) {
     if (!video || !video.videoWidth || !video.videoHeight) return 1.33;
@@ -181,10 +210,45 @@
       if (!video || (!isTouchOnVideoArea(e.touches[0], video) && !isTouchOnVideoArea(e.touches[1], video))) return;
       initialPinchDistance = getTouchDistance(e.touches);
       gestureTriggered = false;
+      swipeMode = 'locked-out';
+    } else if (e.touches.length === 1) {
+      const video = getActiveVideo();
+      if (!isFullscreen() || !video) { swipeMode = 'locked-out'; return; }
+      swipeMode = null;
+      swipeStartX = e.touches[0].clientX;
+      swipeStartY = e.touches[0].clientY;
     }
   }, { passive: true, capture: true });
 
   document.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1 && swipeMode !== 'locked-out') {
+      const video = getActiveVideo();
+      if (!video) return;
+      const dx = e.touches[0].clientX - swipeStartX, dy = e.touches[0].clientY - swipeStartY;
+      if (!swipeMode) {
+        if (Math.hypot(dx, dy) < SWIPE_DEADZONE) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          const isLeftHalf = swipeStartX < (window.innerWidth || screen.width) / 2;
+          swipeMode = isLeftHalf ? 'brightness' : 'volume';
+          swipeStartY = e.touches[0].clientY;
+          swipeStartVal = isLeftHalf ? brightness : (video.muted ? 0 : video.volume);
+        } else { swipeMode = 'locked-out'; return; }
+      }
+      if (e.cancelable) e.preventDefault();
+      const sensitivity = Math.max(window.innerHeight * 0.65, 220);
+      const deltaRatio = (swipeStartY - e.touches[0].clientY) / sensitivity;
+      if (swipeMode === 'brightness') {
+        brightness = Math.min(1, Math.max(0.1, swipeStartVal + deltaRatio));
+        updateBrightnessOverlay();
+        showHudPill('☀', `${Math.round(brightness * 100)}%`);
+      } else if (swipeMode === 'volume') {
+        const newVol = Math.min(1, Math.max(0, swipeStartVal + deltaRatio));
+        video.muted = newVol === 0;
+        video.volume = newVol;
+        showHudPill(newVol === 0 ? '🔇' : '🔊', `${Math.round(newVol * 100)}%`);
+      }
+      return;
+    }
     if (e.touches.length !== 2 || initialPinchDistance === 0) return;
     const video = getActiveVideo();
     if (!video) return;
@@ -196,8 +260,12 @@
   }, { passive: false, capture: true });
 
   document.addEventListener('touchend', (e) => {
+    if (e.touches.length === 0) swipeMode = null;
     if (e.touches.length < 2) { initialPinchDistance = 0; gestureTriggered = false; }
   }, { passive: true, capture: true });
+
+  document.addEventListener('fullscreenchange', updateBrightnessOverlay);
+  document.addEventListener('webkitfullscreenchange', updateBrightnessOverlay);
 
   window.addEventListener('resize', () => {
     if (!isZoomedToFill) return;
