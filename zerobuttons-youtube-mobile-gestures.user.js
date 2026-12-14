@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Mobile Gestures v3.1
+// @name         ZeroButtons: YouTube Mobile Gestures v3.2
 // @namespace    Violentmonkey Scripts
-// @version      3.1
+// @version      3.2
 // @description  Pinch-to-fit and 10-step player brightness & volume gestures on mobile YouTube with zero buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -38,14 +38,14 @@
         position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
         background: rgba(15, 15, 15, 0.55); color: #fff;
         font: 500 14px Roboto, Arial, sans-serif; padding: 7px 16px;
-        border-radius: 20px; transition: opacity 0.18s ease, border-radius 0.22s ease;
+        border-radius: 20px; transition: opacity 0.18s ease, border-radius 0.22s ease, transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1);
         pointer-events: none; z-index: 2147483647;
         opacity: 0; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
       }
       #yt-mobile-zoom-pill.visible { opacity: 1; }
       #yt-mobile-dimmer {
         position: fixed; inset: 0; background: #000; opacity: 0;
-        pointer-events: none; z-index: 2147483645; transition: opacity 0.08s linear;
+        pointer-events: none; z-index: 2147483645; transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -54,6 +54,7 @@
   let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
 
+  let volAnimFrame = null;
   let brightness = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
   const SWIPE_DEADZONE = 14, STEP_SIZE = 0.1;
   const snapStep = (val, min, max) => Math.min(max, Math.max(min, Math.round(val / STEP_SIZE) * STEP_SIZE));
@@ -171,10 +172,33 @@
     pill.style.top = '50%';
     pill.style.left = '50%';
     pill.style.borderRadius = '20px';
+    pill.style.transform = 'translate(-50%, -50%) scale(1.04)';
     pill.classList.add('visible');
+    requestAnimationFrame(() => { pill.style.transform = 'translate(-50%, -50%) scale(1)'; });
 
     clearTimeout(pillTimeout);
     pillTimeout = setTimeout(() => pill.classList.remove('visible'), 950);
+  }
+
+  function smoothVolumeTo(video, targetVol) {
+    if (volAnimFrame) cancelAnimationFrame(volAnimFrame);
+    const startVol = video.muted ? 0 : video.volume;
+    const startTime = performance.now();
+    const duration = 90;
+    if (targetVol > 0) video.muted = false;
+    const tick = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 2);
+      video.volume = startVol + (targetVol - startVol) * eased;
+      if (t < 1) {
+        volAnimFrame = requestAnimationFrame(tick);
+      } else {
+        video.volume = targetVol;
+        if (targetVol === 0) video.muted = true;
+        volAnimFrame = null;
+      }
+    };
+    volAnimFrame = requestAnimationFrame(tick);
   }
 
   function calculateFillScale(video) {
@@ -254,7 +278,7 @@
       }
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
-      const sensitivity = Math.max(window.innerHeight * 0.65, 220);
+      const sensitivity = Math.max(window.innerHeight * 0.42, 150);
       const rawVal = swipeStartVal + (swipeStartY - e.touches[0].clientY) / sensitivity;
 
       if (swipeMode === 'brightness') {
@@ -269,8 +293,7 @@
         const stepped = snapStep(rawVal, 0, 1.0);
         if (stepped !== lastStepVal) {
           lastStepVal = stepped;
-          video.muted = stepped === 0;
-          video.volume = stepped;
+          smoothVolumeTo(video, stepped);
           const pct = Math.round(stepped * 100);
           showHudPill(pct === 0 ? '🔇' : '🔊', pct === 0 ? 'Player Muted' : `Player Volume: ${pct}%`);
         }
