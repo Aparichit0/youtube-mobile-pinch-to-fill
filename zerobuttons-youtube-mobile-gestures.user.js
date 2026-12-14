@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Mobile Gestures v3.2
+// @name         ZeroButtons: YouTube Mobile Gestures v3.3
 // @namespace    Violentmonkey Scripts
-// @version      3.2
+// @version      3.3
 // @description  Pinch-to-fit and 10-step player brightness & volume gestures on mobile YouTube with zero buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -54,10 +54,15 @@
   let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
 
-  let volAnimFrame = null;
-  let brightness = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
-  const SWIPE_DEADZONE = 14, STEP_SIZE = 0.1;
-  const snapStep = (val, min, max) => Math.min(max, Math.max(min, Math.round(val / STEP_SIZE) * STEP_SIZE));
+  let brightness = 1.0, playerVol = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
+  const audioNodes = new WeakMap();
+  const SWIPE_DEADZONE = 10, STEP_SIZE = 0.1;
+  function snapStep(rawVal, currentVal, min, max) {
+    const clamped = Math.min(max, Math.max(min, rawVal));
+    if (currentVal < 0) return Math.round(clamped / STEP_SIZE) * STEP_SIZE;
+    if (Math.abs(clamped - currentVal) < STEP_SIZE * 0.65) return currentVal;
+    return Math.min(max, Math.max(min, Math.round(clamped / STEP_SIZE) * STEP_SIZE));
+  }
 
   const getActiveVideo = () => Array.from(document.querySelectorAll('video')).find((v) => v.readyState > 0 && v.offsetWidth > 0) || document.querySelector('video');
   const getZoomTarget = (video) => video?.closest('.html5-video-container') || video?.parentElement || null;
@@ -151,7 +156,34 @@
       if (corners) corners.remove();
     }, 1200);
   }
-    function updateBrightnessOverlay() {
+    function applyPlayerVolume(video, level) {
+    if (!video) return;
+    playerVol = level;
+    try {
+      let node = audioNodes.get(video);
+      if (!node) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const src = ctx.createMediaElementSource(video);
+          const gain = ctx.createGain();
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          node = { ctx, gain };
+          audioNodes.set(video, node);
+        }
+      }
+      if (node) {
+        if (node.ctx.state === 'suspended') node.ctx.resume();
+        node.gain.gain.setValueAtTime(level, node.ctx.currentTime);
+        video.volume = 1.0;
+        return;
+      }
+    } catch (_) {}
+    video.volume = level;
+  }
+
+  function updateBrightnessOverlay() {
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
     let dimmer = document.getElementById('yt-mobile-dimmer');
     if (!dimmer) { dimmer = document.createElement('div'); dimmer.id = 'yt-mobile-dimmer'; }
@@ -178,27 +210,6 @@
 
     clearTimeout(pillTimeout);
     pillTimeout = setTimeout(() => pill.classList.remove('visible'), 950);
-  }
-
-  function smoothVolumeTo(video, targetVol) {
-    if (volAnimFrame) cancelAnimationFrame(volAnimFrame);
-    const startVol = video.muted ? 0 : video.volume;
-    const startTime = performance.now();
-    const duration = 90;
-    if (targetVol > 0) video.muted = false;
-    const tick = (now) => {
-      const t = Math.min(1, (now - startTime) / duration);
-      const eased = 1 - Math.pow(1 - t, 2);
-      video.volume = startVol + (targetVol - startVol) * eased;
-      if (t < 1) {
-        volAnimFrame = requestAnimationFrame(tick);
-      } else {
-        video.volume = targetVol;
-        if (targetVol === 0) video.muted = true;
-        volAnimFrame = null;
-      }
-    };
-    volAnimFrame = requestAnimationFrame(tick);
   }
 
   function calculateFillScale(video) {
@@ -273,16 +284,16 @@
           const isLeftHalf = swipeStartX < (window.innerWidth || screen.width) / 2;
           swipeMode = isLeftHalf ? 'brightness' : 'volume';
           swipeStartY = e.touches[0].clientY;
-          swipeStartVal = isLeftHalf ? brightness : (video.muted ? 0 : video.volume);
+          swipeStartVal = isLeftHalf ? brightness : playerVol;
         } else { swipeMode = 'locked-out'; return; }
       }
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
-      const sensitivity = Math.max(window.innerHeight * 0.42, 150);
+      const sensitivity = Math.max(window.innerHeight * 0.50, 180);
       const rawVal = swipeStartVal + (swipeStartY - e.touches[0].clientY) / sensitivity;
 
       if (swipeMode === 'brightness') {
-        const stepped = snapStep(rawVal, 0.1, 1.0);
+        const stepped = snapStep(rawVal, lastStepVal, 0.1, 1.0);
         if (stepped !== lastStepVal) {
           lastStepVal = stepped;
           brightness = stepped;
@@ -290,10 +301,10 @@
           showHudPill('☀', `Player Brightness: ${Math.round(brightness * 100)}%`);
         }
       } else if (swipeMode === 'volume') {
-        const stepped = snapStep(rawVal, 0, 1.0);
+        const stepped = snapStep(rawVal, lastStepVal, 0, 1.0);
         if (stepped !== lastStepVal) {
           lastStepVal = stepped;
-          smoothVolumeTo(video, stepped);
+          applyPlayerVolume(video, stepped);
           const pct = Math.round(stepped * 100);
           showHudPill(pct === 0 ? '🔇' : '🔊', pct === 0 ? 'Player Muted' : `Player Volume: ${pct}%`);
         }
@@ -326,10 +337,18 @@
     if (video && target) target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
   });
 
-  let lastUrl = location.href;
+  const getVideoKey = () => {
+    const u = new URL(location.href);
+    if (u.searchParams.has('v')) return u.searchParams.get('v');
+    const m = u.pathname.match(/\/(shorts|live|embed)\/([^/?#]+)/);
+    return m ? m[2] : u.pathname;
+  };
+
+  let lastVideoKey = getVideoKey();
   setInterval(() => {
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
+    const currentKey = getVideoKey();
+    if (currentKey !== lastVideoKey) {
+      lastVideoKey = currentKey;
       isZoomedToFill = false;
       document.querySelectorAll('.yt-pinch-filled').forEach((el) => el.classList.remove('yt-pinch-filled'));
     }
