@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Mobile Gestures v3.3
+// @name         ZeroButtons: YouTube Mobile Gestures v3.4
 // @namespace    Violentmonkey Scripts
-// @version      3.3
-// @description  Pinch-to-fit and 10-step player brightness & volume gestures on mobile YouTube with zero buttons
+// @version      3.4
+// @description  Pinch-to-fit and 15-step player brightness & volume gestures on mobile YouTube with zero buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @grant        none
@@ -56,12 +56,12 @@
 
   let brightness = 1.0, playerVol = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
   const audioNodes = new WeakMap();
-  const SWIPE_DEADZONE = 10, STEP_SIZE = 0.1;
+  const SWIPE_DEADZONE = 10, TOTAL_STEPS = 15, STEP_SIZE = 1 / TOTAL_STEPS;
   function snapStep(rawVal, currentVal, min, max) {
     const clamped = Math.min(max, Math.max(min, rawVal));
-    if (currentVal < 0) return Math.round(clamped / STEP_SIZE) * STEP_SIZE;
+    if (currentVal < 0) return Math.round(clamped * TOTAL_STEPS) / TOTAL_STEPS;
     if (Math.abs(clamped - currentVal) < STEP_SIZE * 0.65) return currentVal;
-    return Math.min(max, Math.max(min, Math.round(clamped / STEP_SIZE) * STEP_SIZE));
+    return Math.min(max, Math.max(min, Math.round(clamped * TOTAL_STEPS) / TOTAL_STEPS));
   }
 
   const getActiveVideo = () => Array.from(document.querySelectorAll('video')).find((v) => v.readyState > 0 && v.offsetWidth > 0) || document.querySelector('video');
@@ -159,6 +159,7 @@
     function applyPlayerVolume(video, level) {
     if (!video) return;
     playerVol = level;
+    const perceptualGain = level <= 0 ? 0 : Math.pow(level, 1.35);
     try {
       let node = audioNodes.get(video);
       if (!node) {
@@ -175,12 +176,12 @@
       }
       if (node) {
         if (node.ctx.state === 'suspended') node.ctx.resume();
-        node.gain.gain.setValueAtTime(level, node.ctx.currentTime);
+        node.gain.gain.setValueAtTime(perceptualGain, node.ctx.currentTime);
         video.volume = 1.0;
         return;
       }
     } catch (_) {}
-    video.volume = level;
+    video.volume = perceptualGain;
   }
 
   function updateBrightnessOverlay() {
@@ -289,11 +290,11 @@
       }
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
-      const sensitivity = Math.max(window.innerHeight * 0.50, 180);
+      const sensitivity = Math.max(window.innerHeight * 0.45, 165);
       const rawVal = swipeStartVal + (swipeStartY - e.touches[0].clientY) / sensitivity;
 
       if (swipeMode === 'brightness') {
-        const stepped = snapStep(rawVal, lastStepVal, 0.1, 1.0);
+        const stepped = snapStep(rawVal, lastStepVal, STEP_SIZE, 1.0);
         if (stepped !== lastStepVal) {
           lastStepVal = stepped;
           brightness = stepped;

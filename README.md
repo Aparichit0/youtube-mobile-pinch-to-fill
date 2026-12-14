@@ -6,7 +6,7 @@ A lightweight userscript for **Firefox for Android** that recreates native mobil
 
 * **Pinch Out to Fit Width:** Spread two fingers apart on the video player to snap the video cleanly to your screen's horizontal edges (`Fit to width`).
 * **Pinch In to Reset:** Pinch two fingers together to return the video to its default aspect ratio (`Original`).
-* **Fullscreen Brightness & Volume Swipes:** Swipe up or down on the left half of the screen for **Player Brightness** (`10%`–`100%`) or the right half for **Player Volume** (`Player Muted`–`100%`) in 10% steps.
+* **Fullscreen Brightness & Volume Swipes:** Swipe up or down on the left half of the screen for **Player Brightness** (`7%`–`100%`) or the right half for **Player Volume** (`Player Muted`–`100%`) in 15 discrete steps.
 * **Adaptive Visual Feedback:** Displays a center badge and 4-corner indicators that morph between rounded and sharp corners to match the active mode.
 * **Button-Free Experience:** Zero floating buttons or permanent overlays blocking your video.
 * **Automatic Reset:** Resets cleanly back to `Original` when switching to a new video.
@@ -28,5 +28,5 @@ A lightweight userscript for **Firefox for Android** that recreates native mobil
 | :--- | :--- |
 | **Pinch Out** (spread 2 fingers) | Switches to **Fit to width** mode |
 | **Pinch In** (bring 2 fingers together) | Switches back to **Original** aspect ratio |
-| **Swipe Up / Down (Left Half, Fullscreen)** | Adjusts **Player Brightness** (`10%` – `100%`) |
+| **Swipe Up / Down (Left Half, Fullscreen)** | Adjusts **Player Brightness** (`7%` – `100%`) |
 | **Swipe Up / Down (Right Half, Fullscreen)** | Adjusts **Player Volume** (`Player Muted` – `100%`) |
