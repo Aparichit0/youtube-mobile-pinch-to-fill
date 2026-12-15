@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Mobile Gestures v3.5
+// @name         ZeroButtons: YouTube Mobile Gestures v3.6
 // @namespace    Violentmonkey Scripts
-// @version      3.5
+// @version      3.6
 // @description  Pinch-to-fit and 15-step player brightness & volume gestures on mobile YouTube with zero buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -93,7 +93,7 @@
     const player = video?.closest('#player-container-id, .html5-video-player, ytm-player, .player-container') || getZoomTarget(video) || video;
     return player ? player.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
   }
-  // Render centered mode badge and animated 4-corner brackets matching active zoom mode
+    // Render centered mode badge and animated 4-corner brackets matching active zoom mode
   function showFeedback(label, isExpanding, video) {
     injectStyles();
     // Attach overlays inside the active fullscreen element so they remain visible above the video
@@ -191,7 +191,8 @@
       if (corners) corners.remove();
     }, 1200);
   }
-    // Route audio through Web Audio GainNode with a perceptual curve (p = 1.35) so YouTube cannot override volume or lock mute
+
+  // Route audio through Web Audio GainNode with a perceptual curve (p = 1.35) so YouTube cannot override volume or lock mute
   function applyPlayerVolume(video, level) {
     if (!video) return;
     playerVol = level;
@@ -231,8 +232,7 @@
     if (dimmer.parentElement !== host) host.appendChild(dimmer);
     dimmer.style.opacity = isFullscreen() ? (1 - brightness).toFixed(2) : '0';
   }
-
-  // Show centered HUD status pill with a subtle scale pulse on each brightness/volume notch
+    // Show centered HUD status pill with a subtle scale pulse on each brightness/volume notch
   function showHudPill(icon, text) {
     injectStyles();
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
@@ -294,8 +294,18 @@
     return touch.clientX >= r.left - 30 && touch.clientX <= r.right + 30 && touch.clientY >= r.top - 30 && touch.clientY <= r.bottom + 30;
   }
 
+  // Check whether touch/pointer started on YouTube's seek bar, sliders, or player buttons so scrubbing & taps pass through
+  function isInteractiveControl(target) {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest(
+      'ytm-progress-bar, .ytp-progress-bar, .ytp-scrubber-container, [role="slider"], button, a, input, ' +
+      '.ytm-custom-control, .player-controls-bottom, .ytp-chrome-bottom, .ytp-settings-menu, ytm-bottom-sheet-renderer'
+    ));
+  }
+
   injectStyles();
-    // Initialize 2-finger pinch or 1-finger fullscreen swipe tracking
+
+  // Initialize 2-finger pinch or 1-finger fullscreen swipe tracking
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
       const video = getActiveVideo();
@@ -305,7 +315,7 @@
       swipeMode = 'locked-out';
     } else if (e.touches.length === 1) {
       const video = getActiveVideo();
-      if (!isFullscreen() || !video) { swipeMode = 'locked-out'; return; }
+      if (!isFullscreen() || !video || isInteractiveControl(e.target)) { swipeMode = 'locked-out'; return; }
       swipeMode = null;
       lastStepVal = -1;
       swipeStartX = e.touches[0].clientX;
@@ -315,10 +325,10 @@
     }
   }, { passive: true, capture: true });
 
-  // Intercept pointer events during fullscreen swipes so YouTube's touch/pointer recognizers stay inactive
-  ['pointerdown', 'pointermove', 'pointerup'].forEach((evt) => {
+  // Intercept pointer move/up only after a vertical brightness/volume swipe locks in (keeps seek bar scrubbing intact)
+  ['pointermove', 'pointerup'].forEach((evt) => {
     document.addEventListener(evt, (e) => {
-      if (isFullscreen() && swipeMode !== 'locked-out') {
+      if (isFullscreen() && (swipeMode === 'brightness' || swipeMode === 'volume')) {
         e.stopImmediatePropagation();
       }
     }, { capture: true });
