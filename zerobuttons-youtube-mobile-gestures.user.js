@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Fullscreen Touch Gestures v3.8
+// @name         ZeroButtons: YouTube Fullscreen Touch Gestures v3.9
 // @namespace    Violentmonkey Scripts
-// @version      3.8
+// @version      3.9
 // @description  Gesture-based zoomed to fill, brightness, and volume controls for fullscreen YouTube with zero on-screen buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -23,8 +23,8 @@
         overflow: hidden !important;
       }
       /* Disable browser/YouTube vertical pan gestures in fullscreen to prevent "More videos" drawer clashes */
-      :fullscreen .html5-video-player, :fullscreen #player-container-id, :fullscreen #player, :fullscreen ytm-player, :fullscreen .player-container,
-      :-webkit-full-screen .html5-video-player, :-webkit-full-screen #player-container-id, :-webkit-full-screen #player, :-webkit-full-screen ytm-player, :-webkit-full-screen .player-container {
+      :fullscreen ytm-watch, :fullscreen .html5-video-player, :fullscreen #player-container-id, :fullscreen #player, :fullscreen ytm-player, :fullscreen .player-container,
+      :-webkit-full-screen ytm-watch, :-webkit-full-screen .html5-video-player, :-webkit-full-screen #player-container-id, :-webkit-full-screen #player, :-webkit-full-screen ytm-player, :-webkit-full-screen .player-container {
         touch-action: none !important;
         overscroll-behavior: none !important;
         transform: none !important;
@@ -42,6 +42,10 @@
         transform-origin: center center !important;
         width: 100% !important;
         height: 100% !important;
+      }
+      /* Pin unzoomed inner video container in fullscreen so portrait pinch-drag scripts cannot shrink or translate it */
+      :fullscreen .html5-video-container:not(.yt-pinch-filled), :-webkit-full-screen .html5-video-container:not(.yt-pinch-filled) {
+        transform: translate(0px, 0px) scale(1) !important;
       }
       /* Apply dynamically calculated aspect-ratio fill multiplier */
       .html5-video-container.yt-pinch-filled {
@@ -67,8 +71,24 @@
   }
 
   // Two-finger pinch zoom state and threshold (in CSS pixels)
-  let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
+  let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, suppressPinchExitUntil = 0, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
+
+  // Block YouTube's JS pinch-to-exit-fullscreen calls during or right after a 2-finger pinch (preserves 1-finger exit button)
+  ['exitFullscreen', 'webkitExitFullscreen'].forEach((method) => {
+    const orig = Document.prototype[method];
+    if (typeof orig !== 'function') return;
+    try {
+      Object.defineProperty(Document.prototype, method, {
+        configurable: true,
+        writable: true,
+        value: function (...args) {
+          if (initialPinchDistance > 0 || Date.now() < suppressPinchExitUntil) return Promise.resolve();
+          return orig.apply(this, args);
+        }
+      });
+    } catch (_) {}
+  });
 
   // Single-finger swipe state for fullscreen player brightness and volume
   let brightness = 1.0, playerVol = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
@@ -351,6 +371,7 @@
       if (!video) return;
       if (e.cancelable) e.preventDefault();
       e.stopImmediatePropagation();
+      suppressPinchExitUntil = Date.now() + 450;
       initialPinchDistance = getTouchDistance(e.touches);
       gestureTriggered = false;
       swipeMode = 'locked-out';
@@ -430,6 +451,7 @@
     if (!video) return;
     if (e.cancelable) e.preventDefault();
     e.stopImmediatePropagation();
+    suppressPinchExitUntil = Date.now() + 450;
     if (gestureTriggered) return;
     const delta = getTouchDistance(e.touches) - initialPinchDistance;
     if (delta > PINCH_THRESHOLD && !isZoomedToFill) { gestureTriggered = true; setZoomState(video, true); }
@@ -440,7 +462,10 @@
   document.addEventListener('touchend', (e) => {
     if (swipeMode === 'brightness' || swipeMode === 'volume') e.stopImmediatePropagation();
     if (e.touches.length === 0) { swipeMode = null; lastStepVal = -1; }
-    if (e.touches.length < 2) { initialPinchDistance = 0; gestureTriggered = false; }
+    if (e.touches.length < 2) {
+      if (initialPinchDistance > 0) suppressPinchExitUntil = Date.now() + 450;
+      initialPinchDistance = 0; gestureTriggered = false;
+    }
   }, { passive: true, capture: true });
 
   // Sync scroll lock, dimmer overlay, and fullscreen video dimensions when entering or exiting fullscreen
