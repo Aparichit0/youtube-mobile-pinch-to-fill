@@ -15,7 +15,7 @@ A Firefox for Android extension and userscript designed to bring fullscreen touc
 > Mobile browsers cannot directly alter Android's system backlight or hardware media volume. Instead, brightness and volume gestures scale the web player's output relative to your device's current physical settings.
 
 > **About Vertical Video Fullscreen Scaling:**
-> In Firefox for Android, `youtube.com` suffers from a bug where vertical videos fail to rescale in fullscreen and remain boxed inside black bars (this bug is not present on `youtube.com`). Both userscripts in this repository fix this automatically.
+> In Firefox for Android, `m.youtube.com` suffers from a bug where vertical videos fail to rescale in fullscreen and remain boxed inside black bars (this bug is not present on `www.youtube.com`). Both userscripts in this repository fix this automatically.
 
 ## Setup on Firefox for Android
 
