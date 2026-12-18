@@ -7,22 +7,34 @@
     const style = document.createElement('style');
     style.id = 'yt-mobile-pinch-css';
     style.textContent = `
-      /* Allow normal page scrolling in portrait while clipping zoomed video overflow */
+      /* Clip zoomed video overflow inside player containers */
       .html5-video-player, #player-container-id, #player, ytm-player, .player-container {
-        touch-action: pan-x pan-y !important;
         overflow: hidden !important;
       }
       /* Disable browser/YouTube vertical pan gestures in fullscreen to prevent "More videos" drawer clashes */
-      :fullscreen .html5-video-player, :fullscreen #player-container-id, :fullscreen #player, :fullscreen ytm-player, :fullscreen .player-container,
-      :-webkit-full-screen .html5-video-player, :-webkit-full-screen #player-container-id, :-webkit-full-screen #player, :-webkit-full-screen ytm-player, :-webkit-full-screen .player-container {
+      :fullscreen ytm-watch, :fullscreen .html5-video-player, :fullscreen #player-container-id, :fullscreen #player, :fullscreen ytm-player, :fullscreen .player-container,
+      :-webkit-full-screen ytm-watch, :-webkit-full-screen .html5-video-player, :-webkit-full-screen #player-container-id, :-webkit-full-screen #player, :-webkit-full-screen ytm-player, :-webkit-full-screen .player-container {
         touch-action: none !important;
+        overscroll-behavior: none !important;
+        transform: none !important;
+        top: 0px !important;
+        left: 0px !important;
       }
-      /* Smooth cubic-bezier scale transition when toggling Fit to width */
+      /* Lock underlying SPA page containers in fullscreen so portrait vertical swipes never drag video downward */
+      html.yt-fs-scroll-lock, body.yt-fs-scroll-lock, html.yt-fs-scroll-lock ytm-app, html.yt-fs-scroll-lock #page-manager {
+        overflow: hidden !important;
+        overscroll-behavior: none !important;
+      }
+      /* Smooth cubic-bezier scale transition when toggling Zoomed to fill */
       .html5-video-container {
         transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
         transform-origin: center center !important;
         width: 100% !important;
         height: 100% !important;
+      }
+      /* Pin unzoomed inner video container in fullscreen so portrait pinch-drag scripts cannot shrink or translate it */
+      :fullscreen .html5-video-container:not(.yt-pinch-filled), :-webkit-full-screen .html5-video-container:not(.yt-pinch-filled) {
+        transform: translate(0px, 0px) scale(1) !important;
       }
       /* Apply dynamically calculated aspect-ratio fill multiplier */
       .html5-video-container.yt-pinch-filled {
@@ -48,8 +60,28 @@
   }
 
   // Two-finger pinch zoom state and threshold (in CSS pixels)
-  let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, pillTimeout = null;
+  let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, suppressPinchExitUntil = 0, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
+
+  // Block YouTube's JS pinch-to-exit-fullscreen calls in both page world and Firefox extension Xray sandbox
+  ['exitFullscreen', 'webkitExitFullscreen'].forEach((method) => {
+    const pageWin = typeof window.wrappedJSObject !== 'undefined' ? window.wrappedJSObject : window;
+    const pageDocProto = pageWin.Document && pageWin.Document.prototype;
+    const orig = pageDocProto && pageDocProto[method];
+    if (typeof orig !== 'function') return;
+    try {
+      const guard = function (...args) {
+        if (initialPinchDistance > 0 || Date.now() < suppressPinchExitUntil) return pageWin.Promise.resolve();
+        return orig.apply(this, args);
+      };
+      const exported = typeof exportFunction === 'function' ? exportFunction(guard, pageWin) : guard;
+      pageWin.Object.defineProperty(pageDocProto, method, {
+        configurable: true,
+        writable: true,
+        value: exported
+      });
+    } catch (_) {}
+  });
 
   // Single-finger swipe state for fullscreen player brightness and volume
   let brightness = 1.0, playerVol = 1.0, swipeMode = null, swipeStartX = 0, swipeStartY = 0, swipeStartVal = 0, lastStepVal = -1;
@@ -77,18 +109,15 @@
   // Check whether the document is currently in native or WebKit fullscreen mode
   const isFullscreen = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
 
-  // Measure the outer player container bounding box (handles both 16:9 horizontal and 9:16 vertical videos in portrait)
-  function getPlayerRect(video) {
-    const player = video?.closest('#player-container-id, .html5-video-player, ytm-player, .player-container') || getZoomTarget(video) || video;
-    return player ? player.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
-  }
-  // Render centered mode badge and animated 4-corner brackets matching active zoom mode
+  // Measure settled viewport dimensions (prefers visualViewport for bar-collapse accuracy)
+  const getViewportWidth = () => Math.round(window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth || screen.width);
+  const getViewportHeight = () => Math.round(window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight || screen.height);
+
+  // Render centered mode badge and animated 4-corner brackets in fullscreen
   function showFeedback(label, isExpanding, video) {
     injectStyles();
     // Attach overlays inside the active fullscreen element so they remain visible above the video
     const host = document.fullscreenElement || document.webkitFullscreenElement || document.body;
-    const isFs = isFullscreen();
-    const rect = isFs ? null : getPlayerRect(video);
 
     // Create or reuse the centered HUD pill
     let pill = document.getElementById('yt-mobile-zoom-pill');
@@ -98,11 +127,11 @@
     }
     if (pill.parentElement !== host) host.appendChild(pill);
 
-    // Position pill at the exact center of the player container (or 50%/50% in fullscreen)
+    // Position pill at the exact center of the fullscreen viewport
     pill.textContent = label;
-    pill.style.top = isFs ? '50%' : `${rect.top + rect.height / 2}px`;
-    pill.style.left = isFs ? '50%' : `${rect.left + rect.width / 2}px`;
-    // Morph pill corner radius to match rounded (Fit to width) or sharp (Original) brackets
+    pill.style.top = '50%';
+    pill.style.left = '50%';
+    // Morph pill corner radius to match rounded (Zoomed to fill) or sharp (Original) brackets
     pill.style.borderRadius = isExpanding ? '20px' : '5px';
     pill.classList.add('visible');
 
@@ -110,15 +139,15 @@
     let corners = document.getElementById('yt-mobile-zoom-corners');
     if (corners) corners.remove();
 
-    // Create bounding overlay aligned to the active player box
+    // Create bounding overlay aligned to the fullscreen viewport
     corners = document.createElement('div');
     corners.id = 'yt-mobile-zoom-corners';
     Object.assign(corners.style, {
       position: 'fixed',
-      top: isFs ? '0px' : `${rect.top}px`,
-      left: isFs ? '0px' : `${rect.left}px`,
-      width: isFs ? '100%' : `${rect.width}px`,
-      height: isFs ? '100%' : `${rect.height}px`,
+      top: '0px',
+      left: '0px',
+      width: '100%',
+      height: '100%',
       pointerEvents: 'none',
       zIndex: '2147483647'
     });
@@ -164,7 +193,7 @@
 
       wrap.append(arc, capTop, capLeft);
 
-      // Animate brackets outward when expanding to Fit to width, or inward when returning to Original
+      // Animate brackets outward when expanding to Zoomed to fill, or inward when returning to Original
       const fromT = isExpanding ? `translate(${d.dx}px, ${d.dy}px) rotate(${d.rot}deg)` : `translate(0px, 0px) rotate(${d.rot}deg)`;
       const toT = isExpanding ? `translate(0px, 0px) rotate(${d.rot}deg)` : `translate(${d.dx}px, ${d.dy}px) rotate(${d.rot}deg)`;
       wrap.animate([{ transform: fromT }, { transform: toT }], { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'forwards' });
@@ -180,7 +209,8 @@
       if (corners) corners.remove();
     }, 1200);
   }
-    // Route audio through Web Audio GainNode with a perceptual curve (p = 1.35) so YouTube cannot override volume or lock mute
+
+  // Route audio through Web Audio GainNode with a perceptual curve (p = 1.35) so YouTube cannot override volume or lock mute
   function applyPlayerVolume(video, level) {
     if (!video) return;
     playerVol = level;
@@ -245,18 +275,58 @@
     pillTimeout = setTimeout(() => pill.classList.remove('visible'), 950);
   }
 
-  // Compute scale multiplier required to eliminate letterbox/pillarbox bars for the current viewport & video aspect ratio
+  // Compute scale multiplier required to eliminate letterbox/pillarbox bars for the fullscreen viewport & video aspect ratio
   function calculateFillScale(video) {
     if (!video || !video.videoWidth || !video.videoHeight) return 1.33;
-    const player = video.closest('.html5-video-player') || getZoomTarget(video);
-    const box = player ? player.getBoundingClientRect() : video.getBoundingClientRect();
-    const containerRatio = (box.width || window.innerWidth) / (box.height || window.innerHeight);
+    const containerRatio = getViewportWidth() / getViewportHeight();
     const videoRatio = video.videoWidth / video.videoHeight;
     const ratio = containerRatio > videoRatio ? containerRatio / videoRatio : videoRatio / containerRatio;
     return Math.max(ratio, 1.05);
   }
 
-  // Toggle Fit to width CSS class and trigger visual feedback
+  // Write exact aspect-ratio pixel dimensions onto <video> (avoids 100%/object-fit GeckoView black screens)
+  function fitVideoToBox(video, boxW, boxH) {
+    if (!video || !video.videoWidth || !video.videoHeight || !boxW || !boxH) return false;
+    const videoRatio = video.videoWidth / video.videoHeight;
+    const boxRatio = boxW / boxH;
+    let targetW, targetH;
+    if (videoRatio < boxRatio) {
+      targetH = Math.round(boxH);
+      targetW = Math.round(boxH * videoRatio);
+    } else {
+      targetW = Math.round(boxW);
+      targetH = Math.round(boxW / videoRatio);
+    }
+    const targetLeft = Math.round((boxW - targetW) / 2);
+    const targetTop = Math.round((boxH - targetH) / 2);
+
+    const curW = parseFloat(video.style.width) || video.offsetWidth;
+    const curH = parseFloat(video.style.height) || video.offsetHeight;
+    const curLeft = parseFloat(video.style.left) || 0;
+    const curTop = parseFloat(video.style.top) || 0;
+
+    if (Math.abs(curW - targetW) > 4 || Math.abs(curH - targetH) > 4 || Math.abs(curLeft - targetLeft) > 4 || Math.abs(curTop - targetTop) > 4) {
+      video.style.width = `${targetW}px`;
+      video.style.height = `${targetH}px`;
+      video.style.left = `${targetLeft}px`;
+      video.style.top = `${targetTop}px`;
+      return true;
+    }
+    return false;
+  }
+
+  // Correct stale inline pixel dimensions on vertical watch videos during GeckoView's async fullscreen transition
+  function syncFullscreenVideoBox() {
+    if (!isFullscreen() || location.pathname.startsWith('/shorts/')) return;
+    const video = getActiveVideo();
+    fitVideoToBox(video, getViewportWidth(), getViewportHeight());
+    if (isZoomedToFill && video) {
+      const target = getZoomTarget(video);
+      if (target) target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
+    }
+  }
+
+  // Toggle Zoomed to fill CSS class and trigger visual feedback
   function setZoomState(video, fill) {
     const target = getZoomTarget(video);
     if (!video || !target) return;
@@ -265,7 +335,7 @@
     if (isZoomedToFill) {
       target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
       target.classList.add('yt-pinch-filled');
-      showFeedback('Fit to width', true, video);
+      showFeedback('Zoomed', true, video);
     } else {
       target.classList.remove('yt-pinch-filled');
       showFeedback('Original', false, video);
@@ -275,39 +345,43 @@
   // Euclidean distance (in CSS px) between two touch points
   const getTouchDistance = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
 
-  // Verify touch falls inside the player frame (always true in fullscreen to avoid rotated viewport coordinate bugs)
-  function isTouchOnVideoArea(touch, video) {
-    if (!video) return false;
-    if (isFullscreen()) return true;
-    const r = getPlayerRect(video);
-    return touch.clientX >= r.left - 30 && touch.clientX <= r.right + 30 && touch.clientY >= r.top - 30 && touch.clientY <= r.bottom + 30;
+  // Check whether touch/pointer started on YouTube's seek bar, sliders, or player buttons so scrubbing & taps pass through
+  function isInteractiveControl(target) {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest(
+      'ytm-progress-bar, .ytp-progress-bar, .ytp-scrubber-container, [role="slider"], button, a, input, ' +
+      '.ytm-custom-control, .player-controls-bottom, .ytp-chrome-bottom, .ytp-settings-menu, ytm-bottom-sheet-renderer'
+    ));
   }
 
   injectStyles();
-    // Initialize 2-finger pinch or 1-finger fullscreen swipe tracking
+
+  // Initialize 2-finger pinch or 1-finger swipe tracking (active in fullscreen mode only)
   document.addEventListener('touchstart', (e) => {
+    if (!isFullscreen()) { swipeMode = 'locked-out'; initialPinchDistance = 0; return; }
     if (e.touches.length === 2) {
       const video = getActiveVideo();
-      if (!video || (!isTouchOnVideoArea(e.touches[0], video) && !isTouchOnVideoArea(e.touches[1], video))) return;
+      if (!video) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+      suppressPinchExitUntil = Date.now() + 450;
       initialPinchDistance = getTouchDistance(e.touches);
       gestureTriggered = false;
       swipeMode = 'locked-out';
     } else if (e.touches.length === 1) {
       const video = getActiveVideo();
-      if (!isFullscreen() || !video) { swipeMode = 'locked-out'; return; }
+      if (!video || isInteractiveControl(e.target)) { swipeMode = 'locked-out'; return; }
       swipeMode = null;
       lastStepVal = -1;
       swipeStartX = e.touches[0].clientX;
       swipeStartY = e.touches[0].clientY;
-      // Stop YouTube's player from initiating its built-in swipe-up "More videos" drawer
-      e.stopImmediatePropagation();
     }
-  }, { passive: true, capture: true });
+  }, { passive: false, capture: true });
 
-  // Intercept pointer events during fullscreen swipes so YouTube's touch/pointer recognizers stay inactive
-  ['pointerdown', 'pointermove', 'pointerup'].forEach((evt) => {
+  // Intercept pointer move/up only after a vertical brightness/volume swipe locks in (keeps seek bar scrubbing intact)
+  ['pointermove', 'pointerup'].forEach((evt) => {
     document.addEventListener(evt, (e) => {
-      if (isFullscreen() && swipeMode !== 'locked-out') {
+      if (isFullscreen() && (swipeMode === 'brightness' || swipeMode === 'volume')) {
         e.stopImmediatePropagation();
       }
     }, { capture: true });
@@ -325,10 +399,15 @@
       if (!swipeMode) {
         if (Math.hypot(dx, dy) < SWIPE_DEADZONE) return;
         if (Math.abs(dy) > Math.abs(dx)) {
-          const isLeftHalf = swipeStartX < (window.innerWidth || screen.width) / 2;
+          const isLeftHalf = swipeStartX < getViewportWidth() / 2;
           swipeMode = isLeftHalf ? 'brightness' : 'volume';
           swipeStartY = e.touches[0].clientY;
           swipeStartVal = isLeftHalf ? brightness : playerVol;
+          // Cancel YouTube's pending Hold-to-2x-speed timer once a vertical swipe locks in
+          if (e.target instanceof Element) {
+            try { e.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, cancelable: true })); } catch (_) {}
+            try { e.target.dispatchEvent(new TouchEvent('touchcancel', { bubbles: true, cancelable: true })); } catch (_) {}
+          }
         } else { swipeMode = 'locked-out'; return; }
       }
 
@@ -336,7 +415,7 @@
       e.stopImmediatePropagation();
 
       // Full-sweep drag distance: 45% of screen height (165px min on compact phones, 240px max on large tablets)
-      const sensitivity = Math.min(240, Math.max(window.innerHeight * 0.45, 165));
+      const sensitivity = Math.min(240, Math.max(getViewportHeight() * 0.45, 165));
       const rawVal = swipeStartVal + (swipeStartY - e.touches[0].clientY) / sensitivity;
 
       if (swipeMode === 'brightness') {
@@ -360,10 +439,12 @@
     }
 
     // Handle two-finger pinch-out / pinch-in gesture
-    if (e.touches.length !== 2 || initialPinchDistance === 0) return;
+    if (!isFullscreen() || e.touches.length !== 2 || initialPinchDistance === 0) return;
     const video = getActiveVideo();
     if (!video) return;
     if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+    suppressPinchExitUntil = Date.now() + 450;
     if (gestureTriggered) return;
     const delta = getTouchDistance(e.touches) - initialPinchDistance;
     if (delta > PINCH_THRESHOLD && !isZoomedToFill) { gestureTriggered = true; setZoomState(video, true); }
@@ -374,19 +455,45 @@
   document.addEventListener('touchend', (e) => {
     if (swipeMode === 'brightness' || swipeMode === 'volume') e.stopImmediatePropagation();
     if (e.touches.length === 0) { swipeMode = null; lastStepVal = -1; }
-    if (e.touches.length < 2) { initialPinchDistance = 0; gestureTriggered = false; }
+    if (e.touches.length < 2) {
+      if (initialPinchDistance > 0) suppressPinchExitUntil = Date.now() + 450;
+      initialPinchDistance = 0; gestureTriggered = false;
+    }
   }, { passive: true, capture: true });
 
-  // Restore or clear dimmer overlay when entering or exiting fullscreen
-  document.addEventListener('fullscreenchange', updateBrightnessOverlay);
-  document.addEventListener('webkitfullscreenchange', updateBrightnessOverlay);
+  // Sync scroll lock, dimmer overlay, and fullscreen video dimensions when entering or exiting fullscreen
+  let fsSyncTimers = [];
+  function handleFullscreenChange() {
+    const isFs = isFullscreen();
+    document.documentElement.classList.toggle('yt-fs-scroll-lock', isFs);
+    if (document.body) document.body.classList.toggle('yt-fs-scroll-lock', isFs);
+    updateBrightnessOverlay();
 
-  // Recalculate Fit to width scale factor when rotating between portrait and landscape
+    fsSyncTimers.forEach((id) => clearTimeout(id));
+    fsSyncTimers = [];
+
+    if (isFs) {
+      [150, 350, 700].forEach((delay) => {
+        fsSyncTimers.push(setTimeout(syncFullscreenVideoBox, delay));
+      });
+    } else {
+      // Reset Zoomed to fill cleanly when exiting fullscreen so portrait playback stays untouched
+      isZoomedToFill = false;
+      document.querySelectorAll('.yt-pinch-filled').forEach((el) => el.classList.remove('yt-pinch-filled'));
+      window.dispatchEvent(new Event('resize'));
+    }
+  }
+  document.addEventListener('fullscreenchange', handleFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+  // Recalculate Zoomed to fill scale factor when rotating in fullscreen
   window.addEventListener('resize', () => {
+    if (isFullscreen()) syncFullscreenVideoBox();
     if (!isZoomedToFill) return;
     const video = getActiveVideo(), target = getZoomTarget(video);
     if (video && target) target.style.setProperty('--yt-fill-scale', calculateFillScale(video).toFixed(4));
   });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (isFullscreen()) syncFullscreenVideoBox(); });
 
   // Extract canonical video ID (ignores URL hashes/params opened by settings menus)
   const getVideoKey = () => {
@@ -396,7 +503,7 @@
     return m ? m[2] : u.pathname;
   };
 
-  // Poll for SPA video navigation and reset Fit to width only when a new video loads
+  // Poll for SPA video navigation and reset Zoomed to fill only when a new video loads
   let lastVideoKey = getVideoKey();
   setInterval(() => {
     const currentKey = getVideoKey();
