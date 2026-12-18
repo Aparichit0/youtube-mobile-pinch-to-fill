@@ -1,4 +1,4 @@
-# ZeroButtons: YouTube Fullscreen Touch Gestures
+# ZeroButtons: YouTube Fullscreen Gestures
 
 A Firefox for Android extension and userscript designed to bring fullscreen touch controls to YouTube website without annoying on-screen buttons.
 
@@ -15,7 +15,7 @@ A Firefox for Android extension and userscript designed to bring fullscreen touc
 > Mobile browsers cannot directly alter Android's system backlight or hardware media volume. Instead, brightness and volume gestures scale the web player's output relative to your device's current physical settings.
 
 > **About Vertical Video Fullscreen Scaling:**
-> In Firefox for Android, `m.youtube.com` suffers from a bug where vertical videos fail to rescale in fullscreen and remain boxed inside black bars (this bug is not present on `www.youtube.com`). Both userscripts in this repository fix this automatically.
+> In Firefox for Android, `m.` subdomain YouTube suffers from a bug where vertical videos fail to rescale in fullscreen and remain boxed inside black bars (this bug is not present on the `www.` subdomain). Both userscripts in this repository fix this automatically.
 
 ## Setup on Firefox for Android
 
@@ -27,7 +27,7 @@ Choose either the native Firefox Add-on or a userscript manager *(do not run bot
 ### Option 2: Userscript (Violentmonkey / Tampermonkey)
 1. Install **Violentmonkey** or **Tampermonkey** from Firefox's Add-ons menu.
 2. Choose one of the two userscripts in this repository *(do not install both at the same time)*:
-   * **Full Gesture Suite (Recommended):** `zerobuttons-youtube-mobile-gestures.user.js` — Includes the vertical scaling fix alongside pinch-to-fill and brightness/volume swipes.
+   * **Full Gesture Suite (Recommended):** `zerobuttons-youtube-fullscreen-gestures.user.js` — Includes the vertical scaling fix alongside pinch-to-fill and brightness/volume swipes.
    * **Standalone Vertical Scaling Fix:** `youtube-vertical-video-scaling-fix.user.js` — Lightweight option containing only the vertical fullscreen scaling fix.
 3. Open your chosen `.user.js` file in GitHub and select **Raw**.
 4. Confirm installation in your userscript manager.

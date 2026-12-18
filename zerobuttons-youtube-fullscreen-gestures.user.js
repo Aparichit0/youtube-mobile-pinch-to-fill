@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         ZeroButtons: YouTube Fullscreen Touch Gestures v3.9
+// @name         ZeroButtons: YouTube Fullscreen Gestures v4.0
 // @namespace    Violentmonkey Scripts
-// @version      3.9
+// @version      4.0
 // @description  Gesture-based zoomed to fill, brightness, and volume controls for fullscreen YouTube with zero on-screen buttons
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
@@ -74,18 +74,22 @@
   let isZoomedToFill = false, initialPinchDistance = 0, gestureTriggered = false, suppressPinchExitUntil = 0, pillTimeout = null;
   const PINCH_THRESHOLD = 20;
 
-  // Block YouTube's JS pinch-to-exit-fullscreen calls during or right after a 2-finger pinch (preserves 1-finger exit button)
+  // Block YouTube's JS pinch-to-exit-fullscreen calls in both page world and Firefox extension Xray sandbox
   ['exitFullscreen', 'webkitExitFullscreen'].forEach((method) => {
-    const orig = Document.prototype[method];
+    const pageWin = typeof window.wrappedJSObject !== 'undefined' ? window.wrappedJSObject : window;
+    const pageDocProto = pageWin.Document && pageWin.Document.prototype;
+    const orig = pageDocProto && pageDocProto[method];
     if (typeof orig !== 'function') return;
     try {
-      Object.defineProperty(Document.prototype, method, {
+      const guard = function (...args) {
+        if (initialPinchDistance > 0 || Date.now() < suppressPinchExitUntil) return pageWin.Promise.resolve();
+        return orig.apply(this, args);
+      };
+      const exported = typeof exportFunction === 'function' ? exportFunction(guard, pageWin) : guard;
+      pageWin.Object.defineProperty(pageDocProto, method, {
         configurable: true,
         writable: true,
-        value: function (...args) {
-          if (initialPinchDistance > 0 || Date.now() < suppressPinchExitUntil) return Promise.resolve();
-          return orig.apply(this, args);
-        }
+        value: exported
       });
     } catch (_) {}
   });

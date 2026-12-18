@@ -1,4 +1,4 @@
-# ZeroButtons: YouTube Fullscreen Touch Gestures — Engineering Post-Mortem & Specification (v3.9 Release)
+# ZeroButtons: YouTube Fullscreen Gestures — Engineering Post-Mortem & Specification (v4.0 Release)
 
 ## 1. Platform Sandbox & Engine Limitations
 
@@ -15,11 +15,11 @@
 * **Limitation:** Android's OS `InputDispatcher` intercepts edge swipes (status bar pull-down, system back gesture) before Firefox sees `touchstart`, and GeckoView's APZ compositor can occasionally trigger native pinch-exit on split-screen vertical videos when two fingers land asynchronously.
 * **Resolution:** Isolating two-finger `touchstart` and `touchmove` in `{ passive: false, capture: true }` (`e.preventDefault()` + `e.stopImmediatePropagation()`) suppresses native pinch-exit in normal fullscreen while keeping single-finger `touchstart` passive.
 
-### D. Dual Web Watch Player Architectures (Mobile Web vs. Desktop Web)
+### D. Dual Web Watch Player Architectures (`m.` vs. `www.`)
 * **Two Distinct Watch Players (Excluding Shorts `/shorts/`):**
   1. **Mobile Web Player (`m.` subdomain — `ytm-watch` / `ytm-player`):**
      * **Horizontal Fullscreen:** Works completely with `v3.8` (no native pinch-exit exists in horizontal mode; all ZeroButtons gestures and "More videos" drawer blocks work).
-     * **Vertical Fullscreen:** Injects an extra portrait-fullscreen layer containing a native **2-finger pinch-in / pinch-out fullscreen exit** handler (**Resolved in `v3.87` / `v3.9` via `Document.prototype.exitFullscreen` guard**) and suffers from undersized portrait video framing (**Resolved via `Bug 8` & standalone `youtube-vertical-video-scaling-fix.user.js` v1.1**).
+     * **Vertical Fullscreen:** Injects an extra portrait-fullscreen layer containing a native **2-finger pinch-in / pinch-out fullscreen exit** handler (**Resolved in `v3.87` / `v3.9` for userscripts and `v4.0` for Firefox WebExtensions via `wrappedJSObject` / `exportFunction` `Document.prototype.exitFullscreen` guard**) and suffers from undersized portrait video framing (**Resolved via `Bug 8` & standalone `youtube-vertical-video-scaling-fix.user.js` v1.1**).
      * **Long-Press:** Supports native **Hold-to-2x-speed** (`> 500ms` stationary press) (**Resolved / Preserved**).
      * **Single-Tap Behavior:** Tapping the video toggles the on-screen player controls overlay rather than playing/pausing directly (**Open — Priority 3**).
      * **Single-Finger Swipe-Down-to-Exit:** Constrained to a harmless micro-bounce via `v3.8` scroll/container lock (**Resolved**).
@@ -30,6 +30,12 @@
      * **Single-Finger Swipe-Down-to-Exit Fullscreen:** Already blocked by ZeroButtons' fullscreen container/scroll lock (**Resolved**).
      * **Single-Tap Play/Pause vs. Slider Release Conflict:** Natively toggles play/pause when tapping the player video area (excluding bottom player controls and letterbox/pillarbox black border areas—even when extended via `Zoomed to fill`—in both fullscreen and non-fullscreen), **but** releasing a vertical brightness/volume drag frequently triggers this play/pause `click` on `www.` (`v3.8` and `v3.87` / `v3.9`) (**Open — Priority 1**).
      * **Long-Press (`contextmenu` Popup vs. Hold-to-2x-Speed):** Lacks native Hold-to-2x-speed; holding down opens YouTube's desktop context popup (`Loop`, `Copy video URL`, `Copy video URL at current time`, `Copy embed code`, `Copy debug info`, `Troubleshoot playback issue`, `Stats for nerds`) (**Open — Priority 2**).
+
+### E. Firefox WebExtension Xray Wrapper Sandbox (`content.js` vs. `@grant none`)
+* **Limitation:** Unlike Violentmonkey `@grant none` (which injects directly into the page's main JS world), Firefox WebExtension content scripts execute in an isolated Xray wrapper compartment (`wrappedJSObject`). Overriding `Document.prototype` or `HTMLMediaElement.prototype` directly in the isolated compartment does not intercept calls made by YouTube's page scripts.
+* **Resolution (`v4.0+`):**
+  1. Bridge main-world prototypes using `const pageWin = typeof window.wrappedJSObject !== 'undefined' ? window.wrappedJSObject : window;` and `exportFunction(fn, pageWin)` when defining prototype guards (`exitFullscreen`, `webkitExitFullscreen`, `play`, `pause`)—requiring **zero extra manifest permissions**.
+  2. In `manifest.json` (`manifest_version: 3`), optionally include `"world": "MAIN"` inside `content_scripts` alongside `matches` for both `m.` and `www.` YouTube hosts (`strict_min_version: "142.0"`).
 
 ---
 
@@ -65,7 +71,6 @@
 * **Bug 5 — Audio Lockup & Mute Desync *(Resolved)*:**
   * *Cause:* YouTube resets `video.volume = 1.0` on `volumechange` and desynchronizes internal audio routing when `video.muted = true` is toggled.
   * *Fix:* Routed `<video>` through a cached Web Audio `GainNode` (`WeakMap` per video) with a `1.35` perceptual power curve, keeping `video.volume = 1.0` and never setting `video.muted = true`.
-
 * **Bug 6 — Seek Bar & Player Controls Unresponsive *(Resolved in v3.6)*:**
   * *Cause:* Unconditional `pointerdown` capture trapping killed YouTube's Pointer-Event scrubber before horizontal lock-out ran.
   * *Fix:* Removed `pointerdown` interception, added `isInteractiveControl(e.target)` on `touchstart`, and scoped `pointermove` / `pointerup` blocking strictly to active vertical swipes.
@@ -80,15 +85,15 @@
 * **Bug 10 — Android Split-Screen Fullscreen Overflow *(Deferred / Known GeckoView Limitation)*:**
   * *Cause:* GeckoView reports full physical display dimensions (`screen.width` × `screen.height`) in split-screen fullscreen and positions `<video>` off-center (`top: 0px`), causing spillover behind the adjacent split-screen app.
   * *Status:* Moved to **lowest priority (Priority 5)** since ZeroButtons does not yet claim split-screen compatibility; normal fullscreen and portrait playback are prioritized.
-* **Bug 11 — Vertical Fullscreen Pinch-to-Exit on Mobile Web (`m.` subdomain) *(Resolved in v3.87 / v3.9)*:**
-  * *Cause:* YouTube's `m.` vertical fullscreen player called `document.exitFullscreen()` directly from JS upon fast 2-finger pinches (`< 500ms`, before Hold-to-2x-speed engaged).
-  * *Fix:* Wrapped `Document.prototype.exitFullscreen` / `webkitExitFullscreen` to ignore calls while `initialPinchDistance > 0` or within `450ms` of a 2-finger pinch (`suppressPinchExitUntil`), preserving 1-finger exit-fullscreen button taps; also pinned `:fullscreen ytm-watch` and `:fullscreen .html5-video-container:not(.yt-pinch-filled)` to `scale(1)`.
+* **Bug 11 — Vertical Fullscreen Pinch-to-Exit on Mobile Web (`m.` subdomain) *(Resolved in v3.87 / v3.9 & Extension v4.0)*:**
+  * *Cause:* YouTube's `m.` vertical fullscreen player called `document.exitFullscreen()` directly from JS upon fast 2-finger pinches (`< 500ms`, before Hold-to-2x-speed engaged); in Firefox WebExtensions, Xray isolation initially prevented `Document.prototype` patching from reaching the page context.
+  * *Fix:* Wrapped `Document.prototype.exitFullscreen` / `webkitExitFullscreen` via `window.wrappedJSObject` + `exportFunction` (`v4.0`) to ignore calls while `initialPinchDistance > 0` or within `450ms` of a 2-finger pinch (`suppressPinchExitUntil`), preserving 1-finger exit-fullscreen button taps; also pinned `:fullscreen ytm-watch` and `:fullscreen .html5-video-container:not(.yt-pinch-filled)` to `scale(1)`.
 * **Bug 12 — Brightness/Volume Slider Release Triggers Play/Pause on Desktop Web (`www.` subdomain) *(Open — Priority 1)*:**
   * *Cause:* On `www.` (`#movie_player`), lifting a finger after a 1-finger vertical brightness/volume swipe dispatches a trailing synthetic `click` event inside `.html5-video-player`, accidentally toggling play/pause almost every other drag in `v3.8` and slightly more frequently in `v3.87` (`v3.9`).
 * **Bug 13 — Missing Hold-to-2x-Speed & Long-Press Context Menu Popup on Desktop Web (`www.` subdomain) *(Open — Priority 2)*:**
   * *Status by Site:* **Resolved / Native on `m.` subdomain** (native Hold-to-2x-speed works cleanly in fullscreen); **Open on `www.` subdomain** (long-pressing triggers the desktop player's `contextmenu` popup instead of `2x` playback).
 
-## 4. Failed Attempts & Side Effects Log (`v1.0` – `v3.9`)
+## 4. Failed Attempts & Side Effects Log (`v1.0` – `v4.0`)
 
 1. **CSS `width: 100%; height: 100%; object-fit: contain` on `<video>` (`v1.0`):**
    * *Side Effect:* Caused a black screen with audio only in Firefox for Android because GeckoView's hardware `MediaCodec` (`SurfaceView`) overlay requires explicit aspect-ratio pixel dimensions (`width: Wpx; height: Hpx; left: Xpx; top: Ypx`).
@@ -113,25 +118,26 @@
 11. **Non-Passive `touchend` + `pointerdown` Capture Isolation (`v3.85`–`v3.86`):**
     * *Side Effect:* Making `touchend` non-passive and intercepting `pointerdown` broke 1-finger vertical sliders on vertical videos in `v3.85`, and `pointermove` isolation alone in `v3.86` still allowed YouTube's JS to call `document.exitFullscreen()`. Replaced in `v3.87` (`v3.9`) by guarding `Document.prototype.exitFullscreen` directly.
 12. **Unverified Post-Drag `click` Suppression Draft (`v3.88`):**
-    * *Note:* Drafted a `suppressClickUntil` `click` capture guard after `touchend` to prevent accidental play/pause on `www.`, but bypassed deployment in favor of promoting the battle-tested `v3.87` build directly to **`v3.9`** on GitHub first; will test `www.` slider `click` suppression cleanly in `v3.91+`.
+    * *Note:* Drafted a `suppressClickUntil` `click` capture guard after `touchend` to prevent accidental play/pause on `www.`, superseded by `v4.01` (`HTMLMediaElement.prototype.play/pause` + `mouseup`/`click` guard).
 
 ## 5. Code Architecture & Collaboration Workflow Rules
 
-* **Zero External Dependencies (`@grant none`):** Self-contained DOM + Web Audio + Web Animations API implementation, directly portable to a Manifest V3 Firefox extension content script.
+* **Canonical Naming & File Alignment:** Both the userscript (`@name ZeroButtons: YouTube Fullscreen Gestures`, repo file `zerobuttons-youtube-fullscreen-gestures.user.js`) and the Firefox Add-on (`manifest.json` `"name": "ZeroButtons: YouTube Fullscreen Gestures"`) share unified branding and versioning (`v4.0+`).
+* **Zero External Dependencies (`@grant none` & Extension Xray Bridge):** Self-contained DOM + Web Audio + Web Animations API implementation using `window.wrappedJSObject` + `exportFunction` so the exact same code runs identically in Violentmonkey and Manifest V3 Firefox extension content scripts (`content.js`) without extra permissions.
 * **Fullscreen-Only Execution (`isFullscreen()`):** Intercepts touches and applies layout overrides strictly in fullscreen so portrait browsing remains 100% untouched.
 * **Granular Inline Comments:** Maintain clear comments above every CSS rule, state variable, helper function, and event phase.
-* **Sub-Minor Incremental Versioning (`v3.81`, `v3.82`, ... → `v3.9`):** Use sub-minor increments during Violentmonkey testing before promoting clean minor versions to GitHub.
+* **Sub-Minor Incremental Versioning (`v4.01`, `v4.02`, ... → `v4.1`):** Use sub-minor increments during Violentmonkey / `.xpi` testing before promoting clean minor versions to GitHub.
 * **Chunked Copy-Pastable Outputs (No Mobile Truncation):** Divide any long copy-pastable response—including userscripts, large unified git diffs, and multi-section Markdown files—into small continuous parts (~90–100 lines each). Include one trailing blank line at the end of intermediate parts so pasted blocks join cleanly, and omit any trailing blank line at the end of the final part to avoid clutter.
 * **Minimal Unified Git Diffs First (`@@ ... @@` Only):** Present concise `@@ ... @@` diffs without `---`/`+++` headers or cosmetic comment churn before full split code parts.
 * **GitHub Commit Summaries Under 50 Characters:** Keep commit titles strictly under **50 characters** with details in an extended description, and update `README.md` only when user-facing behavior changes.
 * **Preserve Exact YouTube Subdomains (`m.` vs. `www.`):** Always double-check generated `README.md`, `implementation_memo.md`, and userscript blocks to ensure `m.` and `www.` host prefixes are preserved accurately, and explicitly remind the user to verify/edit them manually if any host prefix was altered.
 * **Post-Generation Diff Verification:** Do not rely on the pre-generation unified git diff alone—re-check every generated code and Markdown block after generation against the intended diff to catch any post-processed edits or flattened subdomains, and warn the user immediately if any discrepancy appears.
 
-## 6. Upcoming Roadmap, Bug Targets & Exploratory Ideas (`v3.9+`)
+## 6. Upcoming Roadmap, Bug Targets & Exploratory Ideas (`v4.01+`)
 
 ### Priority 1: Fix Brightness/Volume Slider Release Triggering Play/Pause on Desktop Web (`www.` subdomain) (`Bug 12`)
 * **Symptom:** On `www.` (`#movie_player`), lifting a finger after adjusting brightness or volume triggers `#movie_player`'s native single-tap play/pause `click` handler almost every other swipe.
-* **Investigation Direction:** Test suppressing the trailing synthetic `click` event (`suppressClickUntil` on `touchend` when `swipeMode === 'brightness' || swipeMode === 'volume'`) in `v3.91` without affecting genuine stationary single-tap play/pause.
+* **Investigation Direction:** Testing `v4.01` (`HTMLMediaElement.prototype.play/pause` + `mouseup`/`click` guard via `wrappedJSObject` / `exportFunction` during and `450ms` after brightness/volume swipes) without affecting genuine stationary single-tap play/pause.
 
 ### Priority 2: New Feature — Desktop Web (`www.` subdomain) Long-Press Context Menu Block & Hold-to-2x-Speed (`Bug 13`)
 * **Target:** On `www.` fullscreen (`#movie_player`), suppress the desktop `contextmenu` popup (`Loop`, `Copy video URL`, `Stats for nerds`) triggered by touch long-press and implement custom **Hold-to-2x-speed** (`video.playbackRate = 2` while held, restoring prior rate on release with a centered `2x >>` pill) to match the `m.` mobile web player.
