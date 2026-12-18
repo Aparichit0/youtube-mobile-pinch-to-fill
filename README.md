@@ -22,7 +22,7 @@ A Firefox for Android extension and userscript designed to bring fullscreen touc
 Choose either the native Firefox Add-on or a userscript manager *(do not run both simultaneously)*:
 
 ### Option 1: Firefox Add-on *(Recommended)*
-1. Open the **[ZeroButtons listing on Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/zerobuttons-yt-mobile-gestures/)** in Firefox for Android.
+1. Open the **[ZeroButtons listing on Firefox Add-ons (AMO)](https://mozilla.org)** in Firefox for Android.
 2. Tap **Add to Firefox** and confirm installation *(no userscript manager required)*.
 
 ### Option 2: Userscript (Violentmonkey / Tampermonkey)
